@@ -80,6 +80,49 @@ jobs:
           print("%s: %s = %d cumulative downloads" % (day, repo, total))
           PY
 
+      # Clones: the dashboard runs from source (git clone, then make run), so clones are
+      # its usage signal. GitHub keeps only the last 14 days and needs a token with
+      # Administration: read (the default GITHUB_TOKEN cannot read traffic), so each
+      # weekly run merges those 14 days into a dated file. Without the secret the step
+      # warns and skips; the download snapshot above still runs.
+      - name: Record daily clones
+        env:
+          TRAFFIC_TOKEN: ${{ secrets.TRAFFIC_TOKEN }}
+          TARGET_REPO: ${{ github.repository }}
+          CLONES_FILE: .github/stats/clone-history.json
+        run: |
+          if [ -z "$TRAFFIC_TOKEN" ]; then
+            echo "::warning::TRAFFIC_TOKEN secret not set; clone history not recorded"
+            exit 0
+          fi
+          python - <<'PY'
+          import json, os, urllib.request
+
+          repo, path = os.environ["TARGET_REPO"], os.environ["CLONES_FILE"]
+          req = urllib.request.Request("https://api.github.com/repos/%s/traffic/clones" % repo)
+          req.add_header("Accept", "application/vnd.github+json")
+          req.add_header("X-GitHub-Api-Version", "2022-11-28")
+          req.add_header("User-Agent", "trustabl-clone-history")
+          req.add_header("Authorization", "Bearer " + os.environ["TRAFFIC_TOKEN"])
+          with urllib.request.urlopen(req, timeout=30) as r:
+              days = json.load(r)["clones"]
+
+          data = {"repo": repo, "unit": "daily_clones_utc", "history": []}
+          if os.path.exists(path):
+              with open(path) as f:
+                  data = json.load(f)
+          hist = {p["date"]: p for p in data.get("history", [])}
+          for d in days:  # GitHub's latest numbers win for days it still reports
+              day = d["timestamp"][:10]
+              hist[day] = {"date": day, "clones": d["count"], "uniques": d["uniques"]}
+          data["history"] = [hist[d] for d in sorted(hist)]
+
+          with open(path, "w") as f:
+              json.dump(data, f, indent=2)
+              f.write("\n")
+          print("%s: %d days saved, %d reported by GitHub" % (path, len(hist), len(days)))
+          PY
+
       # main is protection-gated: a direct push is rejected with GH013
       # ("changes must be made through a pull request"). So the snapshot lands via
       # a PR instead. create-pull-request reuses ONE rolling branch/PR and updates
@@ -89,14 +132,16 @@ jobs:
         uses: peter-evans/create-pull-request@v7
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
-          add-paths: .github/stats/download-history.json
+          add-paths: |
+            .github/stats/download-history.json
+            .github/stats/clone-history.json
           branch: chore/download-history
           base: main
           commit-message: "chore: record weekly download snapshot"
           title: "chore: weekly download-history snapshot"
           body: |
-            Automated weekly snapshot of cumulative release-asset downloads.
-            Updates `.github/stats/download-history.json` — safe to merge.
+            Automated weekly snapshot of cumulative release-asset downloads and daily clones.
+            Updates `.github/stats/download-history.json` and `.github/stats/clone-history.json` — safe to merge.
           author: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
           committer: "github-actions[bot] <41898282+github-actions[bot]@users.noreply.github.com>"
           delete-branch: false
