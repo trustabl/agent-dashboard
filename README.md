@@ -3,6 +3,7 @@
   <a href="https://github.com/trustabl/agent-dashboard/releases"><img src="https://img.shields.io/github/v/release/trustabl/agent-dashboard" alt="Latest release"></a>
   <a href="https://github.com/trustabl/agent-dashboard/stargazers"><img src="https://img.shields.io/github/stars/trustabl/agent-dashboard?style=flat" alt="GitHub stars"></a>
   <a href="https://github.com/trustabl/agent-dashboard/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/trustabl/agent-dashboard/ci.yml?branch=main&amp;label=CI" alt="CI"></a>
+  <a href="https://www.npmjs.com/package/@trustabl/agent-dashboard"><img src="https://img.shields.io/npm/v/@trustabl/agent-dashboard?label=npm" alt="npm version"></a>
   <a href="package.json"><img src="https://img.shields.io/badge/node-%E2%89%A522.13-339933" alt="Node.js 22.13 or newer"></a>
   <a href="package.json"><img src="https://img.shields.io/github/package-json/dependency-version/trustabl/agent-dashboard/next?label=Next.js" alt="Next.js version"></a>
   <br>
@@ -29,8 +30,8 @@ Policy and telemetry via OpenTelemetry are coming soon.
 | Probe | [agent-network-access-probe](https://github.com/trustabl/agent-network-access-probe) | `autofix fix` |
 
 - Runs on `127.0.0.1` only. There is no login and no user or org model.
-- Pinned CLIs: `trustabl` 0.1.16 and `autofix` 0.5.0. `make run` downloads
-  them from their GitHub releases and checks their SHA-256
+- Pinned CLIs: `trustabl` 0.1.16 and `autofix` 0.5.0. `npx` and `make run` download
+  them from their GitHub releases and check their SHA-256
   (`tools.lock.json`). Newer releases can be installed from the Forge,
   Analyzer and Probe pages.
 - Your source code stays on your machine. Probe sends tool source only to the
@@ -44,10 +45,17 @@ Policy and telemetry via OpenTelemetry are coming soon.
 
 ## First run (≈ 5 minutes)
 
-Requirements: macOS, Linux or WSL2, with `git`, `curl`, `tar` and `make`.
-You need Node.js 22.13 or newer; if you don't have it, `make run` installs a
-private copy. To run Probe you also need Docker (or OpenShell) and an
-OpenAI-compatible LLM endpoint, for example Ollama.
+Requirements: macOS, Linux or WSL2. To run Probe you also need Docker (or
+OpenShell) and an OpenAI-compatible LLM endpoint, for example Ollama.
+
+With Node.js 22.13 or newer, one command, no clone:
+
+```sh
+npx @trustabl/agent-dashboard
+```
+
+Or from source, with `git`, `curl`, `tar` and `make` (`make run` installs a
+private Node.js if yours is missing or older):
 
 ```sh
 git clone https://github.com/trustabl/agent-dashboard.git

@@ -33,6 +33,8 @@ jobs:
           if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; fi
           scripts/pack-npm.sh $version
           ls -l dist/npm/*.tgz
+          # Guard the download size (about 4.5 MB in 0.2.1) against unused native deps creeping back in.
+          [ "$(stat -c%s dist/npm/*.tgz)" -lt 15000000 ] || { echo '::error::npm package is over 15 MB'; exit 1; }
 
       - name: Smoke test the packed tarball
         run: |
