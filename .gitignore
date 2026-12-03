@@ -25,3 +25,6 @@ tests/.tmp/
 
 # Superpowers workflow artifacts (local-only plans/specs)
 /.superpowers/
+
+# npm package build (scripts/pack-npm.sh)
+dist/
