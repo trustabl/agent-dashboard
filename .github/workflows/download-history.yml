@@ -95,6 +95,10 @@ jobs:
             echo "::warning::TRAFFIC_TOKEN secret not set; clone history not recorded"
             exit 0
           fi
+          # The snapshot PR may not be merged yet, so main can lag: carry over the
+          # history already saved on the snapshot branch too.
+          git fetch --depth 1 origin chore/download-history 2>/dev/null \
+            && git show "FETCH_HEAD:$CLONES_FILE" > /tmp/branch-clones.json 2>/dev/null || true
           python - <<'PY'
           import json, os, urllib.request
 
@@ -108,10 +112,11 @@ jobs:
               days = json.load(r)["clones"]
 
           data = {"repo": repo, "unit": "daily_clones_utc", "history": []}
-          if os.path.exists(path):
-              with open(path) as f:
-                  data = json.load(f)
-          hist = {p["date"]: p for p in data.get("history", [])}
+          hist = {}
+          for saved in ("/tmp/branch-clones.json", path):  # main wins over the branch
+              if os.path.exists(saved) and os.path.getsize(saved):
+                  with open(saved) as f:
+                      hist.update({p["date"]: p for p in json.load(f).get("history", [])})
           for d in days:  # GitHub's latest numbers win for days it still reports
               day = d["timestamp"][:10]
               hist[day] = {"date": day, "clones": d["count"], "uniques": d["uniques"]}
