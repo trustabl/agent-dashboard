@@ -1,0 +1,76 @@
+{
+  "repo": "trustabl/agent-dashboard",
+  "unit": "daily_clones_utc",
+  "history": [
+    {
+      "date": "2026-11-18",
+      "clones": 15,
+      "uniques": 8
+    },
+    {
+      "date": "2026-11-19",
+      "clones": 5,
+      "uniques": 4
+    },
+    {
+      "date": "2026-11-20",
+      "clones": 2,
+      "uniques": 2
+    },
+    {
+      "date": "2026-11-21",
+      "clones": 19,
+      "uniques": 16
+    },
+    {
+      "date": "2026-11-22",
+      "clones": 13,
+      "uniques": 11
+    },
+    {
+      "date": "2026-11-23",
+      "clones": 15,
+      "uniques": 15
+    },
+    {
+      "date": "2026-11-24",
+      "clones": 14,
+      "uniques": 13
+    },
+    {
+      "date": "2026-11-25",
+      "clones": 5,
+      "uniques": 5
+    },
+    {
+      "date": "2026-11-26",
+      "clones": 8,
+      "uniques": 7
+    },
+    {
+      "date": "2026-11-27",
+      "clones": 3,
+      "uniques": 3
+    },
+    {
+      "date": "2026-11-28",
+      "clones": 1,
+      "uniques": 1
+    },
+    {
+      "date": "2026-11-29",
+      "clones": 7,
+      "uniques": 6
+    },
+    {
+      "date": "2026-11-30",
+      "clones": 3,
+      "uniques": 3
+    },
+    {
+      "date": "2026-12-01",
+      "clones": 3,
+      "uniques": 3
+    }
+  ]
+}
