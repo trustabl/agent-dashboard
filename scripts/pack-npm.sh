@@ -11,6 +11,9 @@ OUT=dist/npm
 rm -rf "$OUT" && mkdir -p "$OUT/scripts"
 NEXT_OUTPUT=standalone NEXT_TELEMETRY_DISABLED=1 npx next build
 cp -r .next/standalone "$OUT/app"
+# The dashboard has no next/image, so sharp is never loaded; its native builds
+# (glibc + musl) would otherwise make up two thirds of the download.
+rm -rf "$OUT/app/node_modules/sharp" "$OUT/app/node_modules/@img"
 cp -r .next/static "$OUT/app/.next/static"
 cp -r npm/bin "$OUT/bin"
 cp -r scripts/fetch-tools.mjs scripts/lib "$OUT/scripts/"
