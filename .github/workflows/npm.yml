@@ -1,0 +1,58 @@
+name: npm package
+
+# Builds `npx @trustabl/agent-dashboard` on every PR and smoke-tests the packed
+# tarball (install it, start it, load the pages). On a v* tag it also publishes
+# to npm, once this repository has the NPM_TOKEN secret.
+
+on:
+  pull_request:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+  id-token: write              # npm provenance
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    env:
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          registry-url: https://registry.npmjs.org
+      - run: npm ci --no-audit --no-fund
+
+      - name: Build and pack
+        run: |
+          version=""
+          if [ "$GITHUB_REF_TYPE" = tag ]; then version="${GITHUB_REF_NAME#v}"; fi
+          scripts/pack-npm.sh $version
+          ls -l dist/npm/*.tgz
+
+      - name: Smoke test the packed tarball
+        run: |
+          npm install -g --prefix "$RUNNER_TEMP/g" dist/npm/*.tgz
+          export AGENT_DASHBOARD_HOME="$RUNNER_TEMP/home" AGENT_DASHBOARD_PORT=4318
+          "$RUNNER_TEMP/g/bin/agent-dashboard" > "$RUNNER_TEMP/server.log" 2>&1 &
+          for i in $(seq 1 60); do curl -fsS -o /dev/null http://127.0.0.1:4318/ && break; sleep 1; done
+          for p in / /analyzer /forge /probe /api/scans; do
+            code=$(curl -s -o /dev/null -w '%{http_code}' "http://127.0.0.1:4318$p")
+            echo "$p $code"; [ "$code" = 200 ] || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          done
+          ls "$AGENT_DASHBOARD_HOME/bin"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: npm-package
+          path: dist/npm/*.tgz
+
+      - name: Publish to npm
+        if: github.ref_type == 'tag' && env.HAS_NPM_TOKEN == 'true'
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+        run: npm publish dist/npm/*.tgz --access public --provenance
