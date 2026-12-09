@@ -40,8 +40,9 @@ test('Analyzer: empty state, scan a new path, findings, history, rescan diff, do
   const runId = scans.repos[0].lastScan.id
   const dl = await request.get(`/api/export?run_id=${runId}&kind=scan.json`)
   expect(dl.ok()).toBeTruthy()
-  // Follows the live rule pack (rules v0.9.0 took it from 17 to 18); pin the rules in e2e if this keeps drifting.
-  expect(JSON.parse(await dl.text()).findings.length).toBe(18)
+  // Follows the live rule pack and the pinned analyzer. Analyzer 0.1.16 skipped rules in the current pack and added a
+  // META-005 "rules skipped" finding (18); 0.1.18 loads them all (17). Pin the rules in e2e if this keeps drifting.
+  expect(JSON.parse(await dl.text()).findings.length).toBe(17)
 
   // Fix one finding, rescan: fingerprint gone = resolved.
   const agent = path.join(repoPath('acme-support'), 'agent.py')
