@@ -38,7 +38,7 @@ describe('toolBanner', () => {
     expect(toolBanner([info({ active: '0.5.0', reported: '0.5.0' })])).toBeNull()
   })
   test('flags a binary that reports another version than the active one', () => {
-    expect(toolBanner([info({ reported: '0.2.3' }), info({ name: 'trustabl', pinned: '0.1.18', active: '0.1.18', reported: '0.1.18' })]))
+    expect(toolBanner([info({ reported: '0.2.3' }), info({ name: 'trustabl', pinned: '0.1.19', active: '0.1.19', reported: '0.1.19' })]))
       .toBe('A CLI reports 0.2.3 but 0.2.2 is active.')
   })
 })

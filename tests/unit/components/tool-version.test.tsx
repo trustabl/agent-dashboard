@@ -26,7 +26,7 @@ const { ToolVersion, toolBadge } = await import('@/components/console/ToolVersio
 
 beforeEach(() => {
   post.mockClear()
-  tools = { autofix: info(), trustabl: info({ name: 'trustabl', pinned: '0.1.18', active: '0.1.18', path: '/h/bin/trustabl-0.1.18/trustabl', installedVersions: [{ version: '0.1.18', hashSource: 'lock' }] }) }
+  tools = { autofix: info(), trustabl: info({ name: 'trustabl', pinned: '0.1.19', active: '0.1.19', path: '/h/bin/trustabl-0.1.19/trustabl', installedVersions: [{ version: '0.1.19', hashSource: 'lock' }] }) }
 })
 
 const ui = (tool: 'autofix' | 'trustabl' = 'autofix') => render(<ToastProvider><ToolVersion tool={tool} /></ToastProvider>)
@@ -82,7 +82,7 @@ test('Check asks GitHub for the latest release', () => {
 
 test('trustabl modal shows the switching note', () => {
   ui('trustabl')
-  fireEvent.click(screen.getByRole('button', { name: 'trustabl 0.1.18' }))
+  fireEvent.click(screen.getByRole('button', { name: 'trustabl 0.1.19' }))
   expect(screen.getByText(SWITCH_NOTE)).toBeInTheDocument()
 })
 

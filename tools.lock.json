@@ -2,15 +2,15 @@
   "$comment": "Pinned CLI versions. scripts/fetch-tools.mjs downloads these release archives from GitHub and refuses any archive whose SHA-256 differs. Bump version + hashes together.",
   "tools": {
     "trustabl": {
-      "version": "0.1.18",
+      "version": "0.1.19",
       "repo": "trustabl/agent-reliability-analyzer",
       "binary": "trustabl",
       "archive": "trustabl_{version}_{os}_{arch}.tar.gz",
       "sha256": {
-        "trustabl_0.1.18_darwin_amd64.tar.gz": "27c1236365fed27cf05510bdeb576c77d1293a90fff3d1203b7f7b09cd1dd6c9",
-        "trustabl_0.1.18_darwin_arm64.tar.gz": "090a5c41d5f6186fd1731c10075d17a947964cf05c61410acc63f35e70e956ae",
-        "trustabl_0.1.18_linux_amd64.tar.gz": "15ea7ae09ade4d596af024d8ef8904af60dadfbd11f07c13e64ac00ee255441d",
-        "trustabl_0.1.18_linux_arm64.tar.gz": "6e496e328eb9f3ba4dc43d74447c12e72c25d912616786789f2a250f52010ed3"
+        "trustabl_0.1.19_darwin_amd64.tar.gz": "5e6ce5900bdcb899081a52a189448c11c9dcb02be8c1b0becad268acd2c7f59a",
+        "trustabl_0.1.19_darwin_arm64.tar.gz": "bb911edb9a26462fb8fb08d7f2fe6e285abeae8809c70d9b252bd1406e6dd03d",
+        "trustabl_0.1.19_linux_amd64.tar.gz": "88b7b6bf877e898dc3fd7ef9acb46a7706035c7ad16a83b251fff067b47240e5",
+        "trustabl_0.1.19_linux_arm64.tar.gz": "cba151bf708f9a2f7b1cdd91a4690010cf8bef586befd0b4ad31d303c3f69ac6"
       }
     },
     "autofix": {
