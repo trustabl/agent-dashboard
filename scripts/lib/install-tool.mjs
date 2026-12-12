@@ -1,10 +1,9 @@
 // Downloads, verifies and installs one release of a Trustabl CLI into
-// <home>/bin/<name>-<version>/. Shared by scripts/fetch-tools.mjs (pinned
-// versions, `make run` and `make tools`) and the dashboard server (first-run
-// installs and upgrades). No dashboard imports: plain Node only.
+// <home>/bin/<name>-<version>/. Shared by scripts/fetch-tools.mjs (`make run`
+// and `make tools`) and the dashboard server (first-run installs and
+// upgrades). No dashboard imports: plain Node only.
 //
-// Hashes come from tools.lock.json for the pinned version ('lock'), or from the
-// release's own checksums.txt for any other version ('upstream'). An archive
+// Every archive is checked against its release's own checksums.txt; an archive
 // whose SHA-256 differs is never extracted.
 
 import { createHash } from 'node:crypto'
@@ -86,6 +85,22 @@ export function parseLatestTag(finalUrl) {
   return m[1]
 }
 
+/** The `tag_name` of GET /repos/<repo>/releases/latest (REST API fallback). */
+async function apiLatestTag(repo) {
+  const url = `https://api.github.com/repos/${repo}/releases/latest`
+  let body
+  if (hasCurl()) {
+    const { stdout } = await run('curl', ['-fsSL', '--max-time', '30', '-H', 'Accept: application/vnd.github+json', url])
+    body = JSON.parse(stdout)
+  } else {
+    const res = await fetch(url, { headers: { Accept: 'application/vnd.github+json' }, signal: AbortSignal.timeout(30_000) })
+    if (!res.ok) throw new Error(`GET ${url} -> HTTP ${res.status}`)
+    body = await res.json()
+  }
+  if (typeof body?.tag_name !== 'string') throw new Error(`GET ${url} returned no tag_name`)
+  return body.tag_name
+}
+
 async function resolveRedirect(url) {
   if (hasCurl()) {
     const { stdout } = await run('curl', ['-fsSIL', '--max-time', '30', '-o', '/dev/null', '-w', '%{url_effective}', url])
@@ -96,10 +111,23 @@ async function resolveRedirect(url) {
   return res.url
 }
 
-/** Latest release of github.com/<repo>, from the /releases/latest redirect
- *  (no API call, so no 60-per-hour limit). */
-export async function latestVersion(repo, { resolve = resolveRedirect } = {}) {
-  return parseLatestTag(await resolve(`https://github.com/${repo}/releases/latest`))
+/** Latest release of github.com/<repo> (never a pre-release or draft), from
+ *  the /releases/latest redirect (no API call, so no 60-per-hour limit), or
+ *  from the REST API when the redirect cannot be read. */
+export async function latestVersion(repo, { resolve = resolveRedirect, api = apiLatestTag } = {}) {
+  let redirectErr
+  try {
+    return parseLatestTag(await resolve(`https://github.com/${repo}/releases/latest`))
+  } catch (e) {
+    redirectErr = e
+  }
+  let tag
+  try {
+    tag = await api(repo)
+  } catch (e) {
+    throw new InstallError(`Could not resolve the latest ${repo} release: ${errText(redirectErr)}; API: ${errText(e)}`, 'resolve')
+  }
+  return parseLatestTag(`https://github.com/${repo}/releases/tag/${tag}`)
 }
 
 function errText(e) {
@@ -107,12 +135,14 @@ function errText(e) {
   return stderr || (e && e.message) || String(e)
 }
 
-export async function installTool({ name, entry, version, home, hashSource, onProgress = () => {}, download: get = download, archiveDir = process.env.TRUSTABL_TOOLS_ARCHIVE_DIR }) {
+/** Name of a release's checksums.txt saved in TRUSTABL_TOOLS_ARCHIVE_DIR. */
+export function localChecksumsName(name, version) {
+  return `${name}_${version}_checksums.txt`
+}
+
+export async function installTool({ name, entry, version, home, onProgress = () => {}, download: get = download, archiveDir = process.env.TRUSTABL_TOOLS_ARCHIVE_DIR }) {
   if (!VERSION_RE.test(version)) throw new InstallError(`${name}: "${version}" is not a plain X.Y.Z version.`, 'resolve')
-  if (hashSource === 'lock' && version !== entry.version) {
-    throw new InstallError(`${name} ${version} is not the pinned version (${entry.version}); tools.lock.json has no hash for it.`, 'resolve')
-  }
-  if (hashSource !== 'lock' && hashSource !== 'upstream') throw new InstallError(`Unknown hash source ${hashSource}.`, 'resolve')
+  const hashSource = 'upstream'
   const archive = archiveName(entry, version)
   const binRoot = path.join(home, 'bin')
   const dir = path.join(binRoot, `${name}-${version}`)
@@ -122,23 +152,21 @@ export async function installTool({ name, entry, version, home, hashSource, onPr
   fs.mkdirSync(binRoot, { recursive: true, mode: 0o700 })
   const tmp = fs.mkdtempSync(path.join(binRoot, '.tmp-'))
   try {
-    let expected
-    if (hashSource === 'lock') {
-      expected = entry.sha256[archive]
-      if (!expected) throw new InstallError(`tools.lock.json has no SHA-256 for ${archive}`, 'resolve')
-    } else {
-      const sumsFile = path.join(tmp, 'checksums.txt')
-      try {
-        await get(`${release}/checksums.txt`, sumsFile)
-      } catch (e) {
-        throw new InstallError(`Could not download ${release}/checksums.txt: ${errText(e)}`, 'download')
-      }
-      expected = parseChecksums(fs.readFileSync(sumsFile, 'utf8')).get(archive)
-      if (!expected) throw new InstallError(`${release}/checksums.txt has no entry for ${archive}.`, 'checksums')
+    // Offline: TRUSTABL_TOOLS_ARCHIVE_DIR holds the archive and the release's
+    // checksums.txt saved as <name>_<version>_checksums.txt.
+    const sumsFile = path.join(tmp, 'checksums.txt')
+    const sumsSource = archiveDir ? path.join(archiveDir, localChecksumsName(name, version)) : `${release}/checksums.txt`
+    try {
+      if (archiveDir) fs.copyFileSync(sumsSource, sumsFile)
+      else await get(sumsSource, sumsFile)
+    } catch (e) {
+      throw new InstallError(`Could not ${archiveDir ? 'read' : 'download'} ${sumsSource}: ${errText(e)}`, 'download')
     }
+    const expected = parseChecksums(fs.readFileSync(sumsFile, 'utf8')).get(archive)
+    if (!expected) throw new InstallError(`${sumsSource} has no entry for ${archive}.`, 'checksums')
 
     const file = path.join(tmp, archive)
-    if (hashSource === 'lock' && archiveDir) {
+    if (archiveDir) {
       const local = path.join(archiveDir, archive)
       try {
         fs.copyFileSync(local, file)
@@ -160,7 +188,7 @@ export async function installTool({ name, entry, version, home, hashSource, onPr
     if (actual !== expected) {
       throw new InstallError(`${archive}: SHA-256 mismatch (expected ${expected}, got ${actual}). Refusing to install.`, 'verify')
     }
-    onProgress(`✓ SHA-256 matches ${hashSource === 'lock' ? 'tools.lock.json' : 'checksums.txt'} (${expected.slice(0, 8)}…)`)
+    onProgress(`✓ SHA-256 matches checksums.txt (${expected.slice(0, 8)}…)`)
 
     const out = path.join(tmp, 'out')
     fs.mkdirSync(out, { mode: 0o700 })

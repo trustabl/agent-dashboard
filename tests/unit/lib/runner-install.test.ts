@@ -2,13 +2,13 @@ import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { resetDbForTests } from '@/lib/server/db'
-import { __setInstallToolForTests, binaryPath, setActiveVersion } from '@/lib/server/tools'
+import { __setInstallToolForTests, __setLatestVersionForTests, binaryPath, setActiveVersion } from '@/lib/server/tools'
 import { cancelRun, getRun, listRuns, startRun, type StartRunInput } from '@/lib/server/runner'
 import { ensureRulesStatus, policyCategories } from '@/lib/server/actions/forge'
 import { boot } from '@/lib/server/boot'
 import { InstallError, type InstallOptions } from '../../../scripts/lib/install-tool.mjs'
 
-const OFFLINE_HINT = 'Offline? Run "make tools" with TRUSTABL_TOOLS_ARCHIVE_DIR set to a folder holding the release archives.'
+const OFFLINE_HINT = 'Offline? Pin the versions in tools.lock.json and run "make tools" with TRUSTABL_TOOLS_ARCHIVE_DIR set to a folder holding the release archives and checksums.'
 
 let home: string
 let installs: InstallOptions[]
@@ -27,7 +27,7 @@ function fakeInstaller(before?: (opts: InstallOptions) => Promise<void>) {
     if (before) await before(opts)
     writeTool(opts.name, opts.version)
     const dir = path.join(home, 'bin', `${opts.name}-${opts.version}`)
-    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: opts.hashSource }
+    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: 'upstream' as const }
   })
 }
 
@@ -60,10 +60,13 @@ beforeEach(() => {
   resetDbForTests()
   installs = []
   fakeInstaller()
+  // GitHub's latest trustabl release, as far as these tests are concerned.
+  __setLatestVersionForTests(async () => '0.1.19')
 })
 
 afterEach(() => {
   __setInstallToolForTests(null)
+  __setLatestVersionForTests(null)
   resetDbForTests()
   fs.rmSync(home, { recursive: true, force: true })
 })
@@ -82,7 +85,7 @@ test('installs a missing tool into the run log, then runs it', async () => {
   const log = outputLog(run.id)
   expect(log.indexOf('↓ trustabl 0.1.19:')).toBeGreaterThanOrEqual(0)
   expect(log.indexOf('↓ trustabl 0.1.19:')).toBeLessThan(log.indexOf('Trustabl v0.1.19'))
-  expect(installs.map((i) => i.hashSource)).toEqual(['lock'])
+  expect(installs.map((i) => i.version)).toEqual(['0.1.19'])
 })
 
 test('an installed tool starts without an install', async () => {
@@ -90,6 +93,21 @@ test('an installed tool starts without an install', async () => {
   const done = await waitDone((await startRun(versionRun())).id)
   expect(done.status).toBe('succeeded')
   expect(installs).toEqual([])
+})
+
+test('a run uses the newest release, resolved when it starts', async () => {
+  writeTool('trustabl', '0.1.19')
+  __setLatestVersionForTests(async () => '0.1.20')
+  const done = await waitDone((await startRun(versionRun())).id)
+  expect(done.status).toBe('succeeded')
+  expect(done.tool_version).toBe('0.1.20')
+  expect(installs.map((i) => i.version)).toEqual(['0.1.20'])
+})
+
+test('offline with nothing installed, the run is refused', async () => {
+  __setLatestVersionForTests(async () => { throw new Error('getaddrinfo ENOTFOUND github.com') })
+  await expect(startRun(versionRun())).rejects.toThrow('Could not reach github.com')
+  expect(listRuns({})).toEqual([])
 })
 
 test('install failure fails the run', async () => {
@@ -158,7 +176,7 @@ test('cancel while the post-install version check runs spawns nothing', async ()
   __setInstallToolForTests(async (opts) => {
     writeTool(opts.name, opts.version, `#!/bin/sh\nsleep 0.4\necho "Trustabl v${opts.version}"\n`)
     const dir = path.join(home, 'bin', `${opts.name}-${opts.version}`)
-    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: opts.hashSource }
+    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: 'upstream' as const }
   })
   const run = await startRun(versionRun())
   await new Promise((r) => setTimeout(r, 150))

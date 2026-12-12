@@ -23,7 +23,7 @@ CLIs, so most changes are small: a parser, a view model, a screen.
 ## Setup
 
 ```sh
-make run          # one-command start (installs deps + pinned CLIs, builds, serves)
+make run          # one-command start (installs deps + latest CLIs, builds, serves)
 make dev          # hot reload
 ```
 
@@ -36,28 +36,34 @@ needed for Probe runs and the Probe end-to-end / parity tests.
 | Command | What |
 | --- | --- |
 | `make check` | eslint + `tsc --noEmit` + Vitest unit tests (`tests/unit`) |
-| `make e2e` | Playwright against a real build, real pinned CLIs and the fixture repos (`tests/fixtures/repos`); Probe cases are skipped when Docker is down |
+| `make e2e` | Playwright against a real build, real CLIs (newest releases) and the fixture repos (`tests/fixtures/repos`); Probe cases are skipped when Docker is down |
 | `make parity` | Artifact parity: each tool run through the dashboard, then its recorded Copy CLI command in a plain shell; artifacts must match with timestamps masked |
 | `make secrets` | gitleaks (needs the `gitleaks` binary) |
 
 Parsers are tested against **recorded real CLI output** in
 `tests/fixtures/cli/`, and page components against view models recorded from
-the dashboard's own API in `tests/fixtures/views/`. When you bump a pinned CLI
-version, re-record those files (see the README in each folder) instead of
+the dashboard's own API in `tests/fixtures/views/`. When a new CLI release
+changes its output, re-record those files (see the README in each folder) instead of
 editing them by hand.
 
-Offline? Put the release archives in a folder and set
-`TRUSTABL_TOOLS_ARCHIVE_DIR`; `make run`, `make tools` and first-run installs copy them
-from there and verify them against the same SHA-256 in `tools.lock.json`.
-`make e2e` caches the archives in `tests/.tmp/archives` on its first run.
+Offline? Pin exact versions in `tools.lock.json`, put each release archive in a
+folder together with that release's `checksums.txt` saved as
+`<tool>_<version>_checksums.txt`, and set `TRUSTABL_TOOLS_ARCHIVE_DIR`;
+`make run`, `make tools` and first-run installs copy them from there and verify
+the archive against that checksums file. `make e2e` caches the archives and
+checksums in `tests/.tmp/archives` on its first run.
 
-## Bumping a pinned CLI
+## When a CLI releases
 
-1. Update `version` and every `sha256` in `tools.lock.json` (from the
-   release's checksums file).
-2. Re-record `tests/fixtures/cli/` and `tests/fixtures/views/`.
-3. Run `make check e2e parity`; fix parsers for any output change.
-4. Replace `<Unavailable />` with the real value for any field the new CLI version now reports.
+The dashboard uses the newest release of each CLI (`"version": "latest"` in
+`tools.lock.json`), so there is nothing to bump. When a release changes its
+output:
+
+1. Re-record `tests/fixtures/cli/` and `tests/fixtures/views/`.
+2. Run `make check e2e parity`; fix parsers for any output change.
+3. Replace `<Unavailable />` with the real value for any field the new CLI version now reports.
+
+To hold a CLI back, set its `version` in `tools.lock.json` to an exact `X.Y.Z`.
 
 ## Code layout
 

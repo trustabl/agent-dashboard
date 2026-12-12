@@ -1,29 +1,17 @@
 {
-  "$comment": "Pinned CLI versions. scripts/fetch-tools.mjs downloads these release archives from GitHub and refuses any archive whose SHA-256 differs. Bump version + hashes together.",
+  "$comment": "CLI release sources. \"version\": \"latest\" uses the newest GitHub release (pre-releases excluded), resolved when it is needed; an exact X.Y.Z pins that release. Every archive is verified against its release's checksums.txt before it is extracted.",
   "tools": {
     "trustabl": {
-      "version": "0.1.19",
+      "version": "latest",
       "repo": "trustabl/agent-reliability-analyzer",
       "binary": "trustabl",
-      "archive": "trustabl_{version}_{os}_{arch}.tar.gz",
-      "sha256": {
-        "trustabl_0.1.19_darwin_amd64.tar.gz": "5e6ce5900bdcb899081a52a189448c11c9dcb02be8c1b0becad268acd2c7f59a",
-        "trustabl_0.1.19_darwin_arm64.tar.gz": "bb911edb9a26462fb8fb08d7f2fe6e285abeae8809c70d9b252bd1406e6dd03d",
-        "trustabl_0.1.19_linux_amd64.tar.gz": "88b7b6bf877e898dc3fd7ef9acb46a7706035c7ad16a83b251fff067b47240e5",
-        "trustabl_0.1.19_linux_arm64.tar.gz": "cba151bf708f9a2f7b1cdd91a4690010cf8bef586befd0b4ad31d303c3f69ac6"
-      }
+      "archive": "trustabl_{version}_{os}_{arch}.tar.gz"
     },
     "autofix": {
-      "version": "0.5.0",
+      "version": "latest",
       "repo": "trustabl/agent-network-access-probe",
       "binary": "autofix",
-      "archive": "autofix_{version}_{os}_{arch}.tar.gz",
-      "sha256": {
-        "autofix_0.5.0_darwin_amd64.tar.gz": "de58d09fc2d8e7adde770a9865366bfce397fa3cd2e303b5de3c68eb0a81b6e4",
-        "autofix_0.5.0_darwin_arm64.tar.gz": "df11258a78a24db7965df1d81c481d91142b4b45b24dd7d2f4d89bd528dcfb38",
-        "autofix_0.5.0_linux_amd64.tar.gz": "5d6b79ce10a7b0b5313f47a3a16bf11bf90cb71e9c610074e5f189f61f4eda81",
-        "autofix_0.5.0_linux_arm64.tar.gz": "0664fc3abc909e8011f7b15e2afdb77882d6de98ca27da1d2a33cbb9c532312f"
-      }
+      "archive": "autofix_{version}_{os}_{arch}.tar.gz"
     }
   }
 }

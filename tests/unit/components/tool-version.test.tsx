@@ -3,13 +3,13 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import { ToastProvider } from '@/components/ui/ToastContext'
 import type { ToolInfo } from '@/lib/types'
 
-const UNTESTED = 'Not the version this dashboard was tested with (0.2.2). Findings and summaries may be incomplete.'
+const NOT_DEFAULT = 'Switched from the default (latest release, 0.2.2). Runs stay on 0.5.0 until you switch back.'
 const SWITCH_NOTE = 'Switching changes Forge, Analyzer and Copy CLI. Runs already started are not affected.'
 const CHECKSUMS_NOTE = "Checked against the release's own checksums.txt, which catches corrupt downloads but not a compromised release."
 
 function info(over: Partial<ToolInfo> = {}): ToolInfo {
   return {
-    name: 'autofix', pinned: '0.2.2', active: '0.2.2', path: '/h/bin/autofix-0.2.2/autofix', installed: true, override: false,
+    name: 'autofix', defaultVersion: '0.2.2', followsLatest: true, active: '0.2.2', path: '/h/bin/autofix-0.2.2/autofix', installed: true, override: false,
     installedVersions: [{ version: '0.2.2', hashSource: 'lock' }], installing: [], ...over,
   }
 }
@@ -26,17 +26,17 @@ const { ToolVersion, toolBadge } = await import('@/components/console/ToolVersio
 
 beforeEach(() => {
   post.mockClear()
-  tools = { autofix: info(), trustabl: info({ name: 'trustabl', pinned: '0.1.19', active: '0.1.19', path: '/h/bin/trustabl-0.1.19/trustabl', installedVersions: [{ version: '0.1.19', hashSource: 'lock' }] }) }
+  tools = { autofix: info(), trustabl: info({ name: 'trustabl', defaultVersion: '0.1.19', active: '0.1.19', path: '/h/bin/trustabl-0.1.19/trustabl', installedVersions: [{ version: '0.1.19', hashSource: 'lock' }] }) }
 })
 
 const ui = (tool: 'autofix' | 'trustabl' = 'autofix') => render(<ToastProvider><ToolVersion tool={tool} /></ToastProvider>)
 
 describe('toolBadge', () => {
-  test('active = pinned, installed', () => {
+  test('active = default, installed', () => {
     expect(toolBadge(info())).toEqual({ text: 'autofix 0.2.2', tone: 'neutral', busy: false })
   })
-  test('active ≠ pinned', () => {
-    expect(toolBadge(info({ active: '0.5.0' }))).toEqual({ text: 'autofix 0.5.0 · untested', tone: 'warning', title: UNTESTED, busy: false })
+  test('active ≠ default', () => {
+    expect(toolBadge(info({ active: '0.5.0' }))).toEqual({ text: 'autofix 0.5.0 · not default', tone: 'warning', title: NOT_DEFAULT, busy: false })
   })
   test('not installed', () => {
     expect(toolBadge(info({ installed: false, installedVersions: [] }))).toEqual({ text: 'autofix 0.2.2 · downloads on first run', tone: 'neutral', busy: false })
@@ -52,7 +52,7 @@ describe('toolBadge', () => {
 test('modal lists versions and switches', async () => {
   tools.autofix = info({ active: '0.5.0', installedVersions: [{ version: '0.5.0', hashSource: 'upstream' }, { version: '0.2.2', hashSource: 'lock' }] })
   ui()
-  fireEvent.click(screen.getByRole('button', { name: 'autofix 0.5.0 · untested' }))
+  fireEvent.click(screen.getByRole('button', { name: 'autofix 0.5.0 · not default' }))
   const dialog = screen.getByRole('dialog', { name: 'autofix versions' })
   const row = within(dialog).getByRole('row', { name: /0\.2\.2 SHA-256 from tools\.lock\.json/ })
   fireEvent.click(within(row).getByRole('button', { name: 'Use autofix 0.2.2' }))

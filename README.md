@@ -30,10 +30,11 @@ Policy and telemetry via OpenTelemetry are coming soon.
 | Probe | [agent-network-access-probe](https://github.com/trustabl/agent-network-access-probe) | `autofix fix` |
 
 - Runs on `127.0.0.1` only. There is no login and no user or org model.
-- Pinned CLIs: `trustabl` 0.1.19 and `autofix` 0.5.0. `npx` and `make run` download
-  them from their GitHub releases and check their SHA-256
-  (`tools.lock.json`). Newer releases can be installed from the Forge,
-  Analyzer and Probe pages.
+- CLIs: the newest `trustabl` and `autofix` releases. `npx` and `make run`
+  download them from their GitHub releases and check each archive's SHA-256
+  against the release's `checksums.txt`; each run starts on the newest release
+  (`tools.lock.json` can pin an exact version instead). Another installed
+  version can be chosen from the Forge, Analyzer and Probe pages.
 - Your source code stays on your machine. Probe sends tool source only to the
   LLM endpoint you configure.
 

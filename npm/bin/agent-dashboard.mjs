@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // `npx @trustabl/agent-dashboard`: start the prebuilt dashboard on 127.0.0.1.
-// Same steps as scripts/run.sh, minus the build: install the pinned CLIs that
+// Same steps as scripts/run.sh, minus the build: install the CLIs that
 // are missing, then serve. State lives in $AGENT_DASHBOARD_HOME (~/.agent-dashboard).
 import { spawn, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -22,7 +22,7 @@ const env = { ...process.env, AGENT_DASHBOARD_HOME: home, NEXT_TELEMETRY_DISABLE
 
 // Not fatal: offline, each CLI installs on its first run.
 const tools = spawnSync(process.execPath, [path.join(root, 'scripts', 'fetch-tools.mjs'), '--fail-fast'], { stdio: 'inherit', env })
-if (tools.status !== 0) console.log('Could not install the pinned CLIs; each one will install on its first run')
+if (tools.status !== 0) console.log('Could not install the CLIs; each one will install on its first run')
 
 console.log(`Agent Dashboard → http://127.0.0.1:${port}  (state: ${home}, Ctrl-C to stop)`)
 const server = spawn(process.execPath, ['--disable-warning=ExperimentalWarning', path.join(root, 'app', 'server.js')], {

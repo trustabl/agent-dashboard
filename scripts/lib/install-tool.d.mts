@@ -1,11 +1,13 @@
+/** Where an installed SHA-256 came from. New installs are always 'upstream'
+ *  (checksums.txt); 'lock' marks folders installed when tools.lock.json held hashes. */
 export type HashSource = 'lock' | 'upstream'
 
 export interface LockEntry {
+  /** 'latest' (the newest release, resolved when needed) or an exact X.Y.Z. */
   version: string
   repo: string
   binary: string
   archive: string
-  sha256: Record<string, string>
 }
 
 export interface Platform {
@@ -25,10 +27,10 @@ export interface InstallOptions {
   entry: LockEntry
   version: string
   home: string
-  hashSource: HashSource
   onProgress?: (line: string) => void
   download?: (url: string, dest: string) => Promise<void>
-  /** Folder of release archives used instead of downloading, for 'lock' only.
+  /** Folder holding the release archive and its checksums.txt (saved as
+   *  <name>_<version>_checksums.txt), used instead of downloading.
    *  Defaults to TRUSTABL_TOOLS_ARCHIVE_DIR. */
   archiveDir?: string
 }
@@ -53,5 +55,9 @@ export function curlArgs(url: string, dest: string, opts?: DownloadOptions): str
 export function download(url: string, dest: string, opts?: DownloadOptions): Promise<void>
 export function parseChecksums(text: string): Map<string, string>
 export function parseLatestTag(finalUrl: string): string
-export function latestVersion(repo: string, opts?: { resolve?: (url: string) => Promise<string> }): Promise<string>
+export function localChecksumsName(name: string, version: string): string
+export function latestVersion(
+  repo: string,
+  opts?: { resolve?: (url: string) => Promise<string>; api?: (repo: string) => Promise<string> },
+): Promise<string>
 export function installTool(opts: InstallOptions): Promise<InstallResult>

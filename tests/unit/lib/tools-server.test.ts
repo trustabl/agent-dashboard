@@ -1,10 +1,10 @@
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { getSetting, resetDbForTests } from '@/lib/server/db'
+import { getSetting, resetDbForTests, setSetting } from '@/lib/server/db'
 import {
   __setInstallToolForTests, __setLatestVersionForTests, activeVersion, binaryPath, checkLatest, cleanupInstallTemp,
-  ensureInstalled, installJobs, installedVersions, latestKnown, onToolInstalled, setActiveVersion, toolInfo,
+  ensureInstalled, installJobs, installedVersions, latestKnown, onToolInstalled, resolveActiveVersion, setActiveVersion, toolInfo,
 } from '@/lib/server/tools'
 import { InstallError, type InstallOptions } from '../../../scripts/lib/install-tool.mjs'
 
@@ -34,8 +34,8 @@ beforeEach(() => {
     calls.push(opts)
     opts.onProgress?.(`fake install ${opts.name} ${opts.version}`)
     if (gate) await gate
-    const dir = writeTool(opts.name, opts.version, `x  a  ${opts.hashSource}\n`)
-    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: opts.hashSource }
+    const dir = writeTool(opts.name, opts.version, 'x  a  upstream\n')
+    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: 'upstream' }
   })
 })
 
@@ -46,19 +46,58 @@ afterEach(() => {
   fs.rmSync(home, { recursive: true, force: true })
 })
 
-test('activeVersion defaults to pinned', () => {
-  expect(activeVersion('trustabl')).toBe('0.1.19')
-  expect(activeVersion('autofix')).toBe('0.5.0')
+/** Pretends GitHub's latest release is `version`, as checked now. */
+const knowLatest = (name: string, version: string, checkedAt = Date.now()) => setSetting(`tool.${name}.latest`, { version, checkedAt })
+
+test('activeVersion follows the latest release', async () => {
+  expect(activeVersion('autofix')).toBe('latest')
+  const seen: string[] = []
+  __setLatestVersionForTests(async (repo) => { seen.push(repo); return '0.5.1' })
+  expect(await resolveActiveVersion('autofix')).toBe('0.5.1')
+  expect(seen).toEqual(['trustabl/agent-network-access-probe'])
+  expect(activeVersion('autofix')).toBe('0.5.1')
+})
+
+test('resolveActiveVersion reuses a recent lookup, then checks again', async () => {
+  let calls = 0
+  __setLatestVersionForTests(async () => { calls++; return '0.6.0' })
+  knowLatest('autofix', '0.5.1')
+  expect(await resolveActiveVersion('autofix')).toBe('0.5.1')
+  expect(calls).toBe(0)
+  knowLatest('autofix', '0.5.1', Date.now() - 60 * 60_000)
+  expect(await resolveActiveVersion('autofix')).toBe('0.6.0')
+  expect(calls).toBe(1)
+})
+
+test('resolveActiveVersion offline: last known, then newest installed, else the error', async () => {
+  __setLatestVersionForTests(async () => { throw new Error('getaddrinfo ENOTFOUND github.com') })
+  await expect(resolveActiveVersion('autofix')).rejects.toThrow('Could not reach github.com')
+  writeTool('autofix', '0.4.0')
+  expect(await resolveActiveVersion('autofix')).toBe('0.4.0')
+  knowLatest('autofix', '0.5.1', 0)
+  expect(await resolveActiveVersion('autofix')).toBe('0.5.1')
+})
+
+test('a switched version pins exactly, without a lookup', async () => {
+  __setLatestVersionForTests(async () => { throw new Error('no lookup expected') })
+  writeTool('autofix', '0.4.0')
+  knowLatest('autofix', '0.5.1')
+  setActiveVersion('autofix', '0.4.0')
+  expect(await resolveActiveVersion('autofix')).toBe('0.4.0')
+  knowLatest('autofix', '0.6.0', 0)
+  expect(await resolveActiveVersion('autofix')).toBe('0.4.0')
 })
 
 test('setActiveVersion refuses a version that is not installed', () => {
+  knowLatest('autofix', '0.5.0')
   let err: (Error & { status?: number }) | undefined
   try { setActiveVersion('autofix', '9.9.9') } catch (e) { err = e as Error }
   expect(err?.status).toBe(400)
   expect(activeVersion('autofix')).toBe('0.5.0')
 })
 
-test('setActiveVersion accepts the pinned version when not installed', () => {
+test('setActiveVersion accepts the default version when not installed', () => {
+  knowLatest('autofix', '0.5.0')
   writeTool('autofix', '9.9.9')
   setActiveVersion('autofix', '9.9.9')
   setActiveVersion('autofix', '0.5.0')
@@ -101,12 +140,6 @@ test('ensureInstalled joins a running job', async () => {
   expect(installJobs('autofix')).toEqual([])
 })
 
-test('ensureInstalled picks the hash source', async () => {
-  await ensureInstalled('autofix', '0.5.0')
-  await ensureInstalled('autofix', '0.6.0')
-  expect(calls.map((c) => [c.version, c.hashSource])).toEqual([['0.5.0', 'lock'], ['0.6.0', 'upstream']])
-})
-
 test('ensureInstalled resolves at once when installed', async () => {
   writeTool('autofix', '0.5.0')
   await ensureInstalled('autofix', '0.5.0')
@@ -134,11 +167,11 @@ test('a failed install is reported as lastInstall', async () => {
 
 test('toolInfo does not cache a missing binary', async () => {
   const before = await toolInfo('autofix')
-  expect(before).toMatchObject({ installed: false, active: '0.5.0', pinned: '0.5.0', override: false, installing: [] })
+  expect(before).toMatchObject({ installed: false, active: 'latest', defaultVersion: 'latest', followsLatest: true, override: false, installing: [] })
   expect(before.error).toBeUndefined()
   await ensureInstalled('autofix', '0.5.0')
   const after = await toolInfo('autofix')
-  expect(after).toMatchObject({ installed: true, reported: '0.5.0', installedVersions: [{ version: '0.5.0', hashSource: 'lock' }] })
+  expect(after).toMatchObject({ installed: true, active: '0.5.0', reported: '0.5.0', installedVersions: [{ version: '0.5.0', hashSource: 'upstream' }] })
   expect(after.lastInstall).toMatchObject({ version: '0.5.0', ok: true })
 })
 
@@ -176,11 +209,14 @@ test('cleanupInstallTemp removes bin/.tmp-*', () => {
   expect(fs.readdirSync(path.join(home, 'bin'))).toEqual(['trustabl-0.1.19'])
 })
 
-test('choosing the pinned version follows the pin, not a fixed number', () => {
+test('choosing the default version follows later releases, not a fixed number', () => {
+  knowLatest('autofix', '0.5.0')
   writeTool('autofix', '9.9.9')
   setActiveVersion('autofix', '9.9.9')
   expect(getSetting('tool.autofix.active')).toBe('9.9.9')
   setActiveVersion('autofix', '0.5.0')
   expect(getSetting('tool.autofix.active')).toBeUndefined()
   expect(activeVersion('autofix')).toBe('0.5.0')
+  knowLatest('autofix', '0.6.0')
+  expect(activeVersion('autofix')).toBe('0.6.0')
 })

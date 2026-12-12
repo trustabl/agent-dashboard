@@ -28,7 +28,7 @@ beforeEach(() => {
     const dir = path.join(home, 'bin', `${opts.name}-${opts.version}`)
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, opts.name), `#!/bin/sh\necho ${opts.version}\n`, { mode: 0o755 })
-    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: opts.hashSource }
+    return { dir, bin: path.join(dir, opts.name), sha256: 'x', hashSource: 'upstream' }
   })
 })
 
@@ -44,7 +44,7 @@ test('GET lists both tools', async () => {
   expect(res.status).toBe(200)
   const data = await res.json()
   expect(Object.keys(data).sort()).toEqual(['autofix', 'trustabl'])
-  expect(data.autofix).toMatchObject({ pinned: '0.5.0', active: '0.5.0', installed: false })
+  expect(data.autofix).toMatchObject({ defaultVersion: 'latest', followsLatest: true, active: 'latest', installed: false })
 })
 
 test('unknown tool is 404', async () => {
@@ -68,7 +68,8 @@ test('check does not store a bad tag', async () => {
   expect(latestKnown('autofix')).toBeUndefined()
 })
 
-test('install accepts only pinned or latest', async () => {
+test('install accepts only the default or latest', async () => {
+  setSetting('tool.autofix.latest', { version: '0.5.0', checkedAt: Date.now() })
   const bad = await install(body('/api/tools/autofix/install', { version: '0.4.0' }), ctx('autofix'))
   expect(bad.status).toBe(400)
   const ok = await install(body('/api/tools/autofix/install', { version: '0.5.0' }), ctx('autofix'))
@@ -97,7 +98,7 @@ test('active PUT switches to an installed version', async () => {
 test('active PUT 400 for a version not installed', async () => {
   const res = await setActive(body('/api/tools/autofix/active', { version: '0.6.0' }, 'PUT'), ctx('autofix'))
   expect(res.status).toBe(400)
-  expect(activeVersion('autofix')).toBe('0.5.0')
+  expect(activeVersion('autofix')).toBe('latest')
 })
 
 test('a first trustabl install from the dialog resolves the rules SHA', async () => {
