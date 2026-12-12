@@ -13,11 +13,16 @@ export type { ToolInfo, ToolName } from '../types'
 const VERSION_RE = /^\d+\.\d+\.\d+$/
 
 /**
- * Each CLI has an active version: the pinned one (tools.lock.json) unless the
- * user switched to another installed version. A version that is not on disk
- * is installed on demand, by the first run that needs it or from the versions
+ * Each CLI has an active version: the default unless the user switched to
+ * another installed version. The default is the newest GitHub release
+ * (tools.lock.json "version": "latest", resolved when a run starts) or the
+ * exact version tools.lock.json pins. A version that is not on disk is
+ * installed on demand, by the first run that needs it or from the versions
  * dialog; one install job per tool@version, shared by everyone waiting on it.
  */
+
+/** How long a resolved latest release is reused before runs check again. */
+const LATEST_TTL_MS = 10 * 60_000
 
 interface Job {
   name: ToolName
@@ -72,20 +77,51 @@ export function toolNameParam(value: string): ToolName {
   throw httpError('Unknown tool', 404)
 }
 
-export function pinnedVersion(name: ToolName): string {
-  return lock.tools[name].version
+/** True when tools.lock.json leaves the version to the newest release. */
+export function followsLatest(name: ToolName): boolean {
+  return !VERSION_RE.test(lock.tools[name].version)
+}
+
+/** The version runs use unless switched: the exact pin in tools.lock.json, or
+ *  the newest release as last resolved, else the newest installed version.
+ *  'latest' when none is known yet (the next run resolves it). */
+export function defaultVersion(name: ToolName): string {
+  if (!followsLatest(name)) return lock.tools[name].version
+  return latestKnown(name)?.version ?? installedVersions(name)[0]?.version ?? 'latest'
+}
+
+function switchedVersion(name: ToolName): string | undefined {
+  const v = getSetting<string>(`tool.${name}.active`)
+  return v && VERSION_RE.test(v) ? v : undefined
 }
 
 export function activeVersion(name: ToolName): string {
-  const v = getSetting<string>(`tool.${name}.active`)
-  return v && VERSION_RE.test(v) ? v : pinnedVersion(name)
+  return switchedVersion(name) ?? defaultVersion(name)
 }
 
-/** Any installed version, or the pinned one (installed on the next run).
- *  Choosing the pinned version clears the setting, so a later pin bump is
+/** The exact version a run starting now uses. Following latest, the newest
+ *  release is looked up on GitHub (reused for LATEST_TTL_MS); offline, the
+ *  last known or newest installed version is used instead. */
+export async function resolveActiveVersion(name: ToolName): Promise<string> {
+  const switched = switchedVersion(name)
+  if (switched) return switched
+  if (!followsLatest(name)) return lock.tools[name].version
+  const known = latestKnown(name)
+  if (known && Date.now() - known.checkedAt < LATEST_TTL_MS) return known.version
+  try {
+    return (await checkLatest(name)).version
+  } catch (e) {
+    const fallback = defaultVersion(name)
+    if (VERSION_RE.test(fallback)) return fallback
+    throw e
+  }
+}
+
+/** Any installed version, or the default one (installed on the next run).
+ *  Choosing the default version clears the setting, so later releases are
  *  followed instead of staying on today's number. */
 export function setActiveVersion(name: ToolName, version: string): void {
-  if (version === pinnedVersion(name)) {
+  if (version === defaultVersion(name)) {
     deleteSetting(`tool.${name}.active`)
     return
   }
@@ -111,7 +147,7 @@ function readHashSource(dir: string): HashSource | null {
   }
   const fields = text.trim().split(/\s+/)
   if (fields[2] === 'lock' || fields[2] === 'upstream') return fields[2]
-  // Written by fetch-tools.mjs before hash sources existed: pinned versions only.
+  // Written by fetch-tools.mjs before hash sources existed: tools.lock.json hashes.
   return fields.length === 2 ? 'lock' : null
 }
 
@@ -198,7 +234,6 @@ export function ensureInstalled(name: ToolName, version: string, onProgress?: (l
         entry: lock.tools[name],
         version,
         home: paths.home(),
-        hashSource: version === pinnedVersion(name) ? 'lock' : 'upstream',
         onProgress: progress,
       })
       lastInstalls.set(name, { version, ok: true, finishedAt: Date.now() })
@@ -256,7 +291,8 @@ export async function toolInfo(name: ToolName, { fresh = false } = {}): Promise<
   const p = binaryPath(name)
   const base = {
     name,
-    pinned: pinnedVersion(name),
+    defaultVersion: defaultVersion(name),
+    followsLatest: followsLatest(name),
     active: activeVersion(name),
     path: p,
     override: !!override(name),

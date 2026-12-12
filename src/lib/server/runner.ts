@@ -5,7 +5,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { db } from './db'
 import { paths, ensureDir } from './paths'
 import { headSha } from './git'
-import { activeVersion, ensureInstalled, reportedVersion, type ToolName } from './tools'
+import { ensureInstalled, reportedVersion, resolveActiveVersion, type ToolName } from './tools'
 import type { RepoRow } from './repos'
 import { formatCommand, type CommandSpec } from '../shell'
 import { stripAnsi, tailLines } from '../text'
@@ -53,7 +53,7 @@ interface Live {
   cancelRequested: boolean
 }
 
-const OFFLINE_HINT = 'Offline? Run "make tools" with TRUSTABL_TOOLS_ARCHIVE_DIR set to a folder holding the release archives.'
+const OFFLINE_HINT = 'Offline? Pin the versions in tools.lock.json and run "make tools" with TRUSTABL_TOOLS_ARCHIVE_DIR set to a folder holding the release archives and checksums.'
 const CANCELLED = 'Cancelled from the Console.'
 
 type AfterRun = (run: RunRow) => Promise<void>
@@ -165,7 +165,8 @@ export async function startRun(input: StartRunInput): Promise<RunRow> {
     throw new ConflictError(`A ${input.tool} run is already in progress for ${input.repo.name}. Cancel it or wait for it to finish.`)
   }
   // Fixed for this run: switching versions only affects runs started later.
-  const version = activeVersion(input.toolName)
+  // Resolved before the command is built, so its binary path matches.
+  const version = await resolveActiveVersion(input.toolName)
 
   const id = newRunId()
   const dir = ensureDir(paths.run(id))

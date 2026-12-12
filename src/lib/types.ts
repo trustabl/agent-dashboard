@@ -4,14 +4,18 @@
 
 export type ConsoleTool = 'forge' | 'analyzer' | 'probe'
 export type ToolName = 'trustabl' | 'autofix'
-/** Where an installed CLI's SHA-256 came from: tools.lock.json (the pinned
- *  version) or the release's own checksums.txt (any other version). */
+/** Where an installed CLI's SHA-256 came from: the release's own
+ *  checksums.txt, or (folders installed by older versions of the dashboard)
+ *  tools.lock.json. */
 export type HashSource = 'lock' | 'upstream'
 
 export interface ToolInfo {
   name: ToolName
-  pinned: string
-  /** The version runs use: pinned unless switched in the versions dialog. */
+  /** The version runs use unless switched: the newest release (followsLatest)
+   *  or the exact pin in tools.lock.json. 'latest' until first resolved. */
+  defaultVersion: string
+  followsLatest: boolean
+  /** The version runs use: the default unless switched in the versions dialog. */
   active: string
   /** Binary of the active version (or the TRUSTABL_BIN / AUTOFIX_BIN override). */
   path: string

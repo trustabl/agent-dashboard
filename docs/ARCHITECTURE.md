@@ -29,10 +29,10 @@ no login and no user or org model, and it listens on `127.0.0.1` only.
 ```
 agent-dashboard/
 ├── Makefile                  ← run | dev | tools | test | e2e | parity | lint | typecheck | check | secrets | audit | wipe
-├── tools.lock.json           ← pinned CLI versions + per-platform SHA-256
+├── tools.lock.json           ← CLI release repos + archive names (version: latest or X.Y.Z)
 ├── scripts/
-│   ├── run.sh                ← `make run`: Node bootstrap, npm ci, pinned CLIs, build-if-changed, serve
-│   ├── fetch-tools.mjs       ← `make run` / `make tools`: install the missing pinned CLIs
+│   ├── run.sh                ← `make run`: Node bootstrap, npm ci, CLIs, build-if-changed, serve
+│   ├── fetch-tools.mjs       ← `make run` / `make tools`: install the missing CLIs (latest)
 │   ├── lib/install-tool.mjs  ← download + SHA-256-verify + extract one CLI version (shared with the server)
 │   ├── source-sum.mjs        ← hash of build inputs (run.sh rebuilds only when it changes)
 │   └── wipe.sh               ← `make wipe`: delete all dashboard state
@@ -120,11 +120,12 @@ the CLIs as subprocesses.
 Outbound network traffic is limited to these destinations:
 
 - **GitHub release downloads** of the CLIs (`scripts/lib/install-tool.mjs`):
-  the pinned CLIs during `make run`, a missing CLI on its first run (the
-  fallback, and `make dev`), and from a tool page's versions dialog the
-  `releases/latest` lookup (**Check**) and the latest release's archive and
-  `checksums.txt` (**Install and use**). Pinned
-  versions are not downloaded when `TRUSTABL_TOOLS_ARCHIVE_DIR` is set.
+  the newest CLIs during `make run`, a missing CLI on its first run (the
+  fallback, and `make dev`), the `releases/latest` lookup when a run starts
+  (at most every 10 minutes per tool) or from a tool page's versions dialog
+  (**Check**), and the latest release's archive and `checksums.txt`
+  (**Install and use**). Archives and checksums are not downloaded when
+  `TRUSTABL_TOOLS_ARCHIVE_DIR` is set.
 - **nodejs.org**, only when `make run` has to bootstrap Node.
 - The CLIs' own **rules fetch** from the trustabl rules repository.
 - **Probe's LLM endpoint** (`--model` / `--llm-url`).
@@ -202,11 +203,11 @@ the message.
 
 | Method | Path | Handler → server code | Returns |
 |--------|------|------------------------|---------|
-| GET | `/api/status` | `tools.toolInfo`, `currentRules`, `listRepos`, `listRuns` | dashboard home, both CLIs (`ToolInfo`: pinned, active, path, installed, reported version, installed versions, latest, installs in progress), rules SHA, repo count, running runs |
+| GET | `/api/status` | `tools.toolInfo`, `currentRules`, `listRepos`, `listRuns` | dashboard home, both CLIs (`ToolInfo`: default version, follows latest, active, path, installed, reported version, installed versions, latest, installs in progress), rules SHA, repo count, running runs |
 | GET | `/api/tools` | `tools.toolInfo` | `{ trustabl, autofix }` as `ToolInfo` |
 | POST | `/api/tools/[name]/check` | `tools.checkLatest` | `{ version, checkedAt }` of the latest GitHub release; 502 with the reason when unreachable or the tag is not `X.Y.Z` |
-| POST | `/api/tools/[name]/install` | `tools.ensureInstalled` → `setActiveVersion` | 202 at once; only the pinned or the checked latest version (else 400). Progress and result via `GET /api/tools` |
-| PUT | `/api/tools/[name]/active` | `tools.setActiveVersion` | Switch the version later runs use; 400 unless installed or pinned |
+| POST | `/api/tools/[name]/install` | `tools.ensureInstalled` → `setActiveVersion` | 202 at once; only the default or the checked latest version (else 400). Progress and result via `GET /api/tools` |
+| PUT | `/api/tools/[name]/active` | `tools.setActiveVersion` | Switch the version later runs use; 400 unless installed or the default |
 | GET | `/api/overview` | `queries/views.overviewView` | Overview tiles, filter counts, one row per repo |
 | GET | `/api/repositories` | `repos.listRepos` or `views.reposWithFlags` (`?with=flags`) | Repos (+ has skill, Analyzer tool-file count) |
 | POST | `/api/repositories` | `repos.addRepo` | 201, the new repo (`{path, create}`) |
@@ -307,7 +308,7 @@ default timeout and SIGKILL when it expires. It is used for:
 - `docker info` and `openshell sandbox list` (`actions/probe.checkRunner`);
 - `trustabl scan --help` (`actions/forge.policyCategories`).
 
-`tools.ts` resolves the active version's binary path (pinned by default,
+`tools.ts` resolves the active version's binary path (newest release by default,
 §5.4), installs missing versions on demand and lists installed ones. It caches
 the reported version per binary path, only once the binary exists.
 `TRUSTABL_BIN` / `AUTOFIX_BIN` override the path, for development only.
@@ -382,7 +383,7 @@ argv array, never through a shell. The contract with each CLI is:
 ### 5.2 Analyzer and Forge Engine (`trustabl` binary)
 
 **Source**: `github.com/trustabl/agent-reliability-analyzer` (open source, do not modify)
-**Pinned**: 0.1.19 (`tools.lock.json`)
+**Version**: newest release (`tools.lock.json`: `latest`)
 
 | Action | Invocation (cwd = repo unless noted) |
 |--------|--------------------------------------|
@@ -409,7 +410,7 @@ argv array, never through a shell. The contract with each CLI is:
 ### 5.3 Probe Engine (`autofix` binary)
 
 **Source**: `github.com/trustabl/agent-network-access-probe` (open source, do not modify)
-**Pinned**: 0.5.0 (`tools.lock.json`)
+**Version**: newest release (`tools.lock.json`: `latest`)
 
 Every Probe run is a class run inside a sandbox. That way the user's repo is
 never written to:
@@ -455,50 +456,55 @@ argv. Fixture values come from `$ENV_FIXTURES`, and a missing model comes from
 
 ### 5.4 Engine Binary Management
 
-- **`tools.lock.json`** pins each tool's tested version, release repo, archive
-  name template and the SHA-256 of every `darwin` / `linux` × `amd64` /
-  `arm64` archive. Version and hashes are bumped together (CONTRIBUTING.md,
-  "Bumping a pinned CLI").
+- **`tools.lock.json`** names each tool's release repo, binary and archive
+  name template, and its `version`: `latest` (the newest GitHub release,
+  pre-releases excluded) or an exact `X.Y.Z` to pin it.
 - **`scripts/lib/install-tool.mjs`** (plain Node, used by `fetch-tools.mjs`
   and the server) installs one version:
   - downloads
     `https://github.com/<repo>/releases/download/v<version>/<archive>` into
     `<home>/bin/.tmp-*`, with curl when present, else `fetch` — async, so the
     server keeps answering during a download;
-  - takes the expected SHA-256 from `tools.lock.json` for the pinned version
-    (`lock`), or from that release's `checksums.txt` for any other version
-    (`upstream`: catches corrupt downloads, not a compromised release, so
-    such versions are marked "untested"), and **refuses any archive whose
-    SHA-256 differs**;
+  - takes the expected SHA-256 from that release's `checksums.txt`
+    (`upstream`: catches corrupt downloads, not a compromised release), and
+    **refuses any archive whose SHA-256 differs**. Folders installed when
+    `tools.lock.json` still held hashes keep their `lock` source;
   - extracts only the binary, writes `SHA256` (`<hash>  <archive>  <source>`)
     and renames the folder to `<home>/bin/<tool>-<version>/`, so a half
     install is never used. `boot()` deletes leftover `.tmp-*` folders.
 
   Versions must be plain `X.Y.Z`; the host is always github.com and the repo
   comes from `tools.lock.json`. Windows is not supported.
+- **Latest release**: `latestVersion()` reads the redirect of
+  `github.com/<repo>/releases/latest` (no REST rate limit) and falls back to
+  `GET api.github.com/repos/<repo>/releases/latest`.
 - **On demand**: the server fetches nothing at boot (`make run` installs
-  the pinned versions before it starts). `startRun` fixes the
-  run's version (the tool's active one), inserts the run, returns, then
+  the newest versions before it starts). `startRun` fixes the
+  run's version (`resolveActiveVersion`: the switched version if any, else the
+  pin, else the newest release, looked up at most every 10 minutes and stored
+  in `settings['tool.<name>.latest']`; offline, the last known or newest
+  installed version), inserts the run, returns, then
   `tools.ensureInstalled` installs that version if it is missing, writing its
   progress into the run log, before the CLI is spawned. A failed install
   fails the run (download failures add the offline hint); a cancel during
   the install ends the run without spawning. One install job per
   `tool@version` is shared by everyone waiting on it.
-- **Active version**: `settings['tool.<name>.active']`, default the pinned
-  version. The tool pages' version badge opens a dialog to **Check** GitHub's
-  latest release (`settings['tool.<name>.latest']`, never automatic),
-  **Install and use** it, or **Use** any installed version (or the pinned one,
-  installed on the next run; choosing it clears the setting, so a later pin
-  bump is followed). A non-pinned active version shows as
-  "untested". `binaryPath()` and Copy CLI follow the active version;
-  `TRUSTABL_BIN` / `AUTOFIX_BIN` override it.
+- **Active version**: `settings['tool.<name>.active']` when the user switched
+  (an exact pin), else the default version (newest release, or the
+  `tools.lock.json` pin). The tool pages' version badge opens a dialog to
+  **Check** GitHub's latest release now, **Install and use** it, or **Use** any
+  installed version (or the default one, installed on the next run; choosing
+  it clears the setting, so later releases are followed). An active version
+  other than the default shows as "not default". `binaryPath()` and Copy CLI
+  follow the active version; `TRUSTABL_BIN` / `AUTOFIX_BIN` override it.
 - **`scripts/fetch-tools.mjs`** (`make run` on every start, and `make tools`)
-  installs the pinned versions that are missing; `--force` re-downloads. CI,
-  e2e setup and parity use it or the same archives.
-- **Offline**: `TRUSTABL_TOOLS_ARCHIVE_DIR=<folder>` makes pinned installs copy
-  the archives from that folder instead of downloading them. The same hashes
-  are checked. Other versions always download.
-- **Version check**: `/api/status` reports the pinned, active and reported
+  resolves each tool's version and installs it when missing; `--force`
+  re-downloads. CI, e2e setup and parity use it or the same archives.
+- **Offline**: `TRUSTABL_TOOLS_ARCHIVE_DIR=<folder>` makes installs copy the
+  archive and its release's checksums (`<tool>_<version>_checksums.txt`) from
+  that folder instead of downloading them. Pin exact versions in
+  `tools.lock.json` for a fully offline start.
+- **Version check**: `/api/status` reports the default, active and reported
   versions. Each run row stores the reported version (`tool_version`); the
   header banner flags a binary that reports another version than the active
   one.
@@ -514,8 +520,8 @@ argv. Fixture values come from `$ENV_FIXTURES`, and a missing model comes from
 2. Node >= 22.13 on PATH?  no → download Node 22.22.0 + SHASUMS256.txt from
    nodejs.org, verify, unpack into <home>/node/
 3. npm ci when sha256(package-lock.json)+platform differs from node_modules/.lock-sum
-4. node scripts/fetch-tools.mjs: install the missing pinned CLIs (SHA-256 vs
-   tools.lock.json). On failure, warn and continue: each CLI then installs on
+4. node scripts/fetch-tools.mjs: install the newest CLIs when missing (SHA-256
+   vs the release's checksums.txt). On failure, warn and continue: each CLI then installs on
    its first run (§5.4)
 5. next build when scripts/source-sum.mjs differs from .next/.src-sum
 6. exec next start -H 127.0.0.1 -p ${AGENT_DASHBOARD_PORT:-4317}
@@ -769,7 +775,7 @@ reload replaces modules without losing them. Add new singletons the same way.
 |----------|--------|
 | `AGENT_DASHBOARD_HOME` | State directory (default `~/.agent-dashboard`) |
 | `AGENT_DASHBOARD_PORT` | Port for `make run` / `make dev` (default 4317) |
-| `TRUSTABL_TOOLS_ARCHIVE_DIR` | Install the pinned CLIs from local archives (offline) |
+| `TRUSTABL_TOOLS_ARCHIVE_DIR` | Install the CLIs from local archives and checksums (offline) |
 | `TRUSTABL_BIN`, `AUTOFIX_BIN` | Development override of the binary path |
 | `AGENT_DASHBOARD_NO_AUTORULES=1` | Skip the rules-SHA refresh at boot |
 | `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `LLM_API_KEY` | Passed through to Probe, never stored |
@@ -789,8 +795,8 @@ Commits are small, one step each, with no `Co-Authored-By` lines.
 - **Source stays local.** `trustabl` reads the repo in place. Probe sends tool
   source only to the configured LLM endpoint. `--no-sign` keeps Sigstore
   traffic off.
-- **Downloads are verified.** The CLIs are checked against SHA-256 in
-  `tools.lock.json` (§5.4). Bootstrapped Node is checked against nodejs.org's
+- **Downloads are verified.** The CLIs are checked against the SHA-256 in
+  their release's `checksums.txt` (§5.4). Bootstrapped Node is checked against nodejs.org's
   `SHASUMS256.txt`. Extraction uses `tar --no-same-owner` and extracts the
   binary only.
 - **Drafts are guarded.** Any-address entries are added to every deny list,
@@ -827,12 +833,12 @@ The target is WCAG 2.1 AA in both themes:
 | Command | Suite | What it proves |
 |---------|-------|----------------|
 | `make test` | Vitest (`tests/unit/lib`, `tests/unit/components`) | Parsers and derivations against recorded real CLI output (`tests/fixtures/cli/`); page components against recorded view models (`tests/fixtures/views/`) |
-| `make e2e` | Playwright (`tests/e2e/`) | `tests/e2e/setup.mjs` makes a fresh home in `tests/.tmp/home` and git-initialised copies of `tests/fixtures/repos`. A real `next build` + `next start` on port 4318 installs the real pinned CLIs on their first run from release archives cached in `tests/.tmp/archives` (`00-first-run` checks that install). `tool-version` switches versions with a fake build. One spec per page, plus the a11y, keyboard and reflow specs. Probe cases skip when Docker is down. |
+| `make e2e` | Playwright (`tests/e2e/`) | `tests/e2e/setup.mjs` makes a fresh home in `tests/.tmp/home` and git-initialised copies of `tests/fixtures/repos`. A real `next build` + `next start` on port 4318 installs the real CLIs (newest releases) on their first run from release archives and checksums cached in `tests/.tmp/archives` (`00-first-run` checks that install). `tool-version` switches versions with a fake build. One spec per page, plus the a11y, keyboard and reflow specs. Probe cases skip when Docker is down. |
 | `make parity` | Vitest (`tests/parity/parity.test.ts`) | Each tool runs through the dashboard's run engine, then the run's recorded command runs in a plain shell. The artifacts must match, with timestamps and Probe's harness ID masked. |
 | `make check` | lint + `tsc --noEmit` + unit | — |
 | `make secrets`, `make audit` | gitleaks, npm audit | §9 |
 
-When a pinned CLI is bumped, re-record `tests/fixtures/cli/` and
+When a CLI release changes its output, re-record `tests/fixtures/cli/` and
 `tests/fixtures/views/`. Don't edit them by hand (CONTRIBUTING.md).
 
 ### 10.3 CI (`.github/workflows/ci.yml`)
@@ -842,7 +848,7 @@ When a pinned CLI is bumped, re-record `tests/fixtures/cli/` and
 | `secrets` | gitleaks 8.18.4 over the full history |
 | `checks` | Node 22.22.0, `npm ci`, `make audit`, `make lint`, `make typecheck`, `make test` |
 | `e2e` | After `checks`: pre-pull `python:3-slim`, `make parity`, `make e2e`; upload the report on failure |
-| `one-command-start` | ubuntu + macOS. `make run` with a fresh home, then wait for `/api/status` and assert both pinned CLIs are installed, report the pinned version and were verified against `tools.lock.json` (`hashSource: lock`). Assert the server is not reachable on the LAN IP. `WIPE_YES=1 make wipe` must remove the home. |
+| `one-command-start` | ubuntu + macOS. `make run` with a fresh home, then wait for `/api/status` and assert both CLIs are installed at the newest release, report that version and were verified against the release's `checksums.txt` (`hashSource: upstream`). Assert the server is not reachable on the LAN IP. `WIPE_YES=1 make wipe` must remove the home. |
 
 ---
 

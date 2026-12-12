@@ -20,11 +20,11 @@ export function toolBadge(info: ToolInfo): { text: string; tone: Tone; title?: s
   const n = info.name
   if (info.override) return { text: `${n} override`, tone: 'warning', title: info.path, busy: false }
   if (info.installing.length) return { text: `${n} ${info.installing[0].version} · installing…`, tone: 'neutral', busy: true }
-  if (info.active !== info.pinned) {
+  if (info.active !== info.defaultVersion) {
     return {
-      text: `${n} ${info.active} · untested`,
+      text: `${n} ${info.active} · not default`,
       tone: 'warning',
-      title: `Not the version this dashboard was tested with (${info.pinned}). Findings and summaries may be incomplete.`,
+      title: `Switched from the default (${defaultText(info)}). Runs stay on ${info.active} until you switch back.`,
       busy: false,
     }
   }
@@ -33,6 +33,10 @@ export function toolBadge(info: ToolInfo): { text: string; tone: Tone; title?: s
 }
 
 const hashText = { lock: 'SHA-256 from tools.lock.json', upstream: 'SHA-256 from checksums.txt' } as const
+
+function defaultText(info: ToolInfo): string {
+  return info.followsLatest ? `latest release, ${info.defaultVersion}` : `${info.defaultVersion}, pinned in tools.lock.json`
+}
 
 export function ToolVersion({ tool }: { tool: ToolName }) {
   const { toast } = useToast()
@@ -84,7 +88,7 @@ export function ToolVersion({ tool }: { tool: ToolName }) {
   }
 
   const manage = !info.override
-  const pinnedInstalled = info.installedVersions.some((v) => v.version === info.pinned)
+  const defaultInstalled = info.installedVersions.some((v) => v.version === info.defaultVersion)
   const showChecksumsNote = info.installedVersions.some((v) => v.hashSource === 'upstream') || canInstallLatest(info)
   const labelForUse = (version: string) => (
     <>Use{' '}<span className="sr-only">{tool} {version}</span></>
@@ -117,16 +121,16 @@ export function ToolVersion({ tool }: { tool: ToolName }) {
               <tr>
                 <th scope="row" className={th}>Active</th>
                 <td className={td}><Mono>{info.active}</Mono></td>
-                <td className={td}>{info.active !== info.pinned && <Pill tone="warning">untested</Pill>}</td>
+                <td className={td}>{info.active !== info.defaultVersion && <Pill tone="warning">not default</Pill>}</td>
                 <td className={td} />
               </tr>
               <tr>
-                <th scope="row" className={th}>Pinned</th>
-                <td className={td}><Mono>{info.pinned}</Mono></td>
-                <td className={td}>tested with this dashboard{!pinnedInstalled && ' · downloads on first run'}</td>
+                <th scope="row" className={th}>Default</th>
+                <td className={td}><Mono>{info.defaultVersion}</Mono></td>
+                <td className={td}>{info.followsLatest ? 'newest release' : 'pinned in tools.lock.json'}{!defaultInstalled && ' · downloads on first run'}</td>
                 <td className={`${td} text-right`}>
-                  {manage && !pinnedInstalled && info.active !== info.pinned && (
-                    <Button size="sm" variant="secondary" onClick={() => use(info.pinned)}>{labelForUse(info.pinned)}</Button>
+                  {manage && !defaultInstalled && info.active !== info.defaultVersion && (
+                    <Button size="sm" variant="secondary" onClick={() => use(info.defaultVersion)}>{labelForUse(info.defaultVersion)}</Button>
                   )}
                 </td>
               </tr>

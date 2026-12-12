@@ -3,7 +3,7 @@ import type { ToolInfo } from '@/lib/types'
 
 function info(over: Partial<ToolInfo> = {}): ToolInfo {
   return {
-    name: 'autofix', pinned: '0.2.2', active: '0.2.2', path: '/h/bin/autofix-0.2.2/autofix', installed: true, override: false,
+    name: 'autofix', defaultVersion: '0.2.2', followsLatest: true, active: '0.2.2', path: '/h/bin/autofix-0.2.2/autofix', installed: true, override: false,
     installedVersions: [{ version: '0.2.2', hashSource: 'lock' }], installing: [], ...over,
   }
 }
@@ -38,7 +38,7 @@ describe('toolBanner', () => {
     expect(toolBanner([info({ active: '0.5.0', reported: '0.5.0' })])).toBeNull()
   })
   test('flags a binary that reports another version than the active one', () => {
-    expect(toolBanner([info({ reported: '0.2.3' }), info({ name: 'trustabl', pinned: '0.1.19', active: '0.1.19', reported: '0.1.19' })]))
+    expect(toolBanner([info({ reported: '0.2.3' }), info({ name: 'trustabl', defaultVersion: '0.1.19', active: '0.1.19', reported: '0.1.19' })]))
       .toBe('A CLI reports 0.2.3 but 0.2.2 is active.')
   })
 })

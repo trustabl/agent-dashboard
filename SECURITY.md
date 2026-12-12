@@ -43,7 +43,7 @@ machine, the boundary that matters most is who can make it do so.
   viewer or downloads
 - Script injection in the browser from rendered CLI output or repository content
   (finding text, `SKILL.md`, file and tool names)
-- Installing a CLI that does not match the SHA-256 in `tools.lock.json`
+- Installing a CLI archive that does not match the SHA-256 in its release's `checksums.txt`
 - An LLM API key ending up anywhere but the environment: the database, run logs,
   artifacts, process arguments, or the browser
 - Source code leaving the machine during a scan or a Forge run, or Probe sending

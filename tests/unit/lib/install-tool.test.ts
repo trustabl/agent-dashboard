@@ -4,7 +4,7 @@ import path from 'node:path'
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
 import {
-  InstallError, archiveName, curlArgs, download, installTool, latestVersion, parseChecksums, parseLatestTag, platform, type LockEntry,
+  InstallError, archiveName, curlArgs, download, installTool, latestVersion, localChecksumsName, parseChecksums, parseLatestTag, platform, type LockEntry,
 } from '../../../scripts/lib/install-tool.mjs'
 
 // A tiny release archive holding one executable, built once for the suite.
@@ -14,6 +14,7 @@ const REL = 'https://github.com/acme/fake/releases/download/v1.0.0'
 let fixtures: string
 let archiveFile: string
 let hash: string
+let sums: string
 
 beforeAll(() => {
   fixtures = fs.mkdtempSync(path.join(os.tmpdir(), 'install-tool-fx-'))
@@ -23,6 +24,8 @@ beforeAll(() => {
   archiveFile = path.join(fixtures, ARCHIVE)
   execFileSync('tar', ['-czf', archiveFile, '-C', src, 'fake'])
   hash = createHash('sha256').update(fs.readFileSync(archiveFile)).digest('hex')
+  sums = path.join(fixtures, 'checksums.txt')
+  fs.writeFileSync(sums, `${'0'.repeat(64)}  other.tar.gz\n${hash}  ${ARCHIVE}\n`)
 })
 
 afterAll(() => fs.rmSync(fixtures, { recursive: true, force: true }))
@@ -34,7 +37,7 @@ beforeEach(() => {
 afterEach(() => fs.rmSync(home, { recursive: true, force: true }))
 
 function entry(over: Partial<LockEntry> = {}): LockEntry {
-  return { version: '1.0.0', repo: 'acme/fake', binary: 'fake', archive: 'fake_{version}_{os}_{arch}.tar.gz', sha256: { [ARCHIVE]: hash }, ...over }
+  return { version: 'latest', repo: 'acme/fake', binary: 'fake', archive: 'fake_{version}_{os}_{arch}.tar.gz', ...over }
 }
 
 /** Serves URLs from a map of local files; anything else is a network error. */
@@ -78,38 +81,56 @@ test('latestVersion resolves the releases/latest redirect', async () => {
   expect(seen).toEqual(['https://github.com/a/b/releases/latest'])
 })
 
+test('latestVersion falls back to the REST API', async () => {
+  const api: string[] = []
+  const v = await latestVersion('a/b', {
+    resolve: async () => { throw new Error('curl: (28) timed out') },
+    api: async (repo) => { api.push(repo); return 'v2.3.5' },
+  })
+  expect(v).toBe('2.3.5')
+  expect(api).toEqual(['a/b'])
+})
+
+test('latestVersion reports both failures', async () => {
+  const err = await latestVersion('a/b', {
+    resolve: async () => 'https://github.com/a/b/releases',
+    api: async () => { throw new Error('HTTP 403') },
+  }).catch((e) => e)
+  expect(err).toBeInstanceOf(InstallError)
+  expect(err.step).toBe('resolve')
+  expect(err.message).toBe('Could not resolve the latest a/b release: GitHub did not redirect to a release tag (got https://github.com/a/b/releases).; API: HTTP 403')
+})
+
+test('latestVersion rejects a non X.Y.Z tag from the API', async () => {
+  const err = await latestVersion('a/b', { resolve: async () => { throw new Error('x') }, api: async () => 'v1.2.3-rc1' }).catch((e) => e)
+  expect(err).toBeInstanceOf(InstallError)
+  expect(err.message).toBe('Latest release tag v1.2.3-rc1 is not a plain X.Y.Z version.')
+})
+
 test('archiveName fills the template', () => {
   expect(archiveName(entry(), '1.0.0', { os: 'linux', arch: 'arm64' })).toBe('fake_1.0.0_linux_arm64.tar.gz')
 })
 
 describe('installTool', () => {
-  test('lock: verifies and installs', async () => {
-    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile })
+  test('verifies against checksums.txt and installs', async () => {
+    const { download, calls } = server({ [`${REL}/${ARCHIVE}`]: archiveFile, [`${REL}/checksums.txt`]: sums })
     const lines: string[] = []
-    const res = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, hashSource: 'lock', onProgress: (l) => lines.push(l), download, archiveDir: '' })
+    const res = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, onProgress: (l) => lines.push(l), download, archiveDir: '' })
     const bin = path.join(home, 'bin', 'fake-1.0.0', 'fake')
-    expect(res).toEqual({ dir: path.dirname(bin), bin, sha256: hash, hashSource: 'lock' })
+    expect(res).toEqual({ dir: path.dirname(bin), bin, sha256: hash, hashSource: 'upstream' })
+    expect(calls).toEqual([`${REL}/checksums.txt`, `${REL}/${ARCHIVE}`])
     expect(fs.statSync(bin).mode & 0o777).toBe(0o755)
-    expect(fs.readFileSync(path.join(home, 'bin', 'fake-1.0.0', 'SHA256'), 'utf8')).toBe(`${hash}  ${ARCHIVE}  lock\n`)
+    expect(fs.readFileSync(path.join(home, 'bin', 'fake-1.0.0', 'SHA256'), 'utf8')).toBe(`${hash}  ${ARCHIVE}  upstream\n`)
     expect(lines).toContain(`↓ fake 1.0.0: ${REL}/${ARCHIVE}`)
-    expect(lines).toContain(`✓ SHA-256 matches tools.lock.json (${hash.slice(0, 8)}…)`)
+    expect(lines).toContain(`✓ SHA-256 matches checksums.txt (${hash.slice(0, 8)}…)`)
     expect(tmpLeft()).toEqual([])
   })
 
-  test('upstream: uses checksums.txt', async () => {
-    const sums = path.join(fixtures, 'checksums.txt')
-    fs.writeFileSync(sums, `${H('0')}  other.tar.gz\n${hash}  ${ARCHIVE}\n`)
-    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile, [`${REL}/checksums.txt`]: sums })
-    const lines: string[] = []
-    const res = await installTool({ name: 'fake', entry: entry({ version: '0.9.0', sha256: {} }), version: '1.0.0', home, hashSource: 'upstream', onProgress: (l) => lines.push(l), download, archiveDir: '' })
-    expect(res.hashSource).toBe('upstream')
-    expect(lines).toContain(`✓ SHA-256 matches checksums.txt (${hash.slice(0, 8)}…)`)
-    expect(fs.readFileSync(path.join(res.dir, 'SHA256'), 'utf8')).toBe(`${hash}  ${ARCHIVE}  upstream\n`)
-  })
-
   test('wrong hash leaves nothing', async () => {
-    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile })
-    const err = await installTool({ name: 'fake', entry: entry({ sha256: { [ARCHIVE]: H('f') } }), version: '1.0.0', home, hashSource: 'lock', download, archiveDir: '' }).catch((e) => e)
+    const bad = path.join(fixtures, 'checksums-bad.txt')
+    fs.writeFileSync(bad, `${H('f')}  ${ARCHIVE}\n`)
+    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile, [`${REL}/checksums.txt`]: bad })
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: '' }).catch((e) => e)
     expect(err).toBeInstanceOf(InstallError)
     expect(err.step).toBe('verify')
     expect(err.message).toContain('SHA-256 mismatch')
@@ -117,35 +138,35 @@ describe('installTool', () => {
     expect(tmpLeft()).toEqual([])
   })
 
-  test('lock with a non-pinned version throws', async () => {
-    const { download, calls } = server({})
-    const err = await installTool({ name: 'fake', entry: entry({ version: '0.9.0' }), version: '1.0.0', home, hashSource: 'lock', download, archiveDir: '' }).catch((e) => e)
-    expect(err).toBeInstanceOf(InstallError)
-    expect(err.step).toBe('resolve')
-    expect(calls).toEqual([])
-  })
-
   test('missing checksum entry throws', async () => {
-    const sums = path.join(fixtures, 'checksums-other.txt')
-    fs.writeFileSync(sums, `${H('0')}  other.tar.gz\n`)
-    const { download } = server({ [`${REL}/checksums.txt`]: sums })
-    const err = await installTool({ name: 'fake', entry: entry({ version: '0.9.0' }), version: '1.0.0', home, hashSource: 'upstream', download, archiveDir: '' }).catch((e) => e)
+    const other = path.join(fixtures, 'checksums-other.txt')
+    fs.writeFileSync(other, `${H('0')}  other.tar.gz\n`)
+    const { download } = server({ [`${REL}/checksums.txt`]: other })
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: '' }).catch((e) => e)
     expect(err).toBeInstanceOf(InstallError)
     expect(err.step).toBe('checksums')
     expect(tmpLeft()).toEqual([])
   })
 
   test("download failure has step 'download'", async () => {
-    const { download } = server({})
-    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, hashSource: 'lock', download, archiveDir: '' }).catch((e) => e)
+    const { download } = server({ [`${REL}/checksums.txt`]: sums })
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: '' }).catch((e) => e)
     expect(err).toBeInstanceOf(InstallError)
     expect(err.step).toBe('download')
     expect(tmpLeft()).toEqual([])
   })
 
+  test("missing checksums.txt has step 'download'", async () => {
+    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile })
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: '' }).catch((e) => e)
+    expect(err).toBeInstanceOf(InstallError)
+    expect(err.step).toBe('download')
+    expect(fs.existsSync(path.join(home, 'bin', 'fake-1.0.0'))).toBe(false)
+  })
+
   test("invalid version '1.0' throws before any download", async () => {
     const { download, calls } = server({})
-    const err = await installTool({ name: 'fake', entry: entry({ version: '1.0' }), version: '1.0', home, hashSource: 'lock', download, archiveDir: '' }).catch((e) => e)
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0', home, download, archiveDir: '' }).catch((e) => e)
     expect(err).toBeInstanceOf(InstallError)
     expect(err.step).toBe('resolve')
     expect(calls).toEqual([])
@@ -155,20 +176,34 @@ describe('installTool', () => {
     const dir = path.join(home, 'bin', 'fake-1.0.0')
     fs.mkdirSync(dir, { recursive: true })
     fs.writeFileSync(path.join(dir, 'fake'), 'existing', { mode: 0o755 })
-    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile })
-    const res = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, hashSource: 'lock', download, archiveDir: '' })
+    const { download } = server({ [`${REL}/${ARCHIVE}`]: archiveFile, [`${REL}/checksums.txt`]: sums })
+    const res = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: '' })
     expect(res.bin).toBe(path.join(dir, 'fake'))
     expect(fs.readFileSync(res.bin, 'utf8')).toBe('existing')
     expect(tmpLeft()).toEqual([])
   })
 
-  test('archiveDir with lock copies instead of downloading', async () => {
+  test('archiveDir: copies the archive and its checksums instead of downloading', async () => {
+    fs.copyFileSync(sums, path.join(fixtures, localChecksumsName('fake', '1.0.0')))
     const { download, calls } = server({})
     const lines: string[] = []
-    await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, hashSource: 'lock', onProgress: (l) => lines.push(l), download, archiveDir: fixtures })
+    await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, onProgress: (l) => lines.push(l), download, archiveDir: fixtures })
     expect(calls).toEqual([])
     expect(lines).toContain(`• fake: using ${path.join(fixtures, ARCHIVE)}`)
+    expect(lines).toContain(`✓ SHA-256 matches checksums.txt (${hash.slice(0, 8)}…)`)
     expect(fs.existsSync(path.join(home, 'bin', 'fake-1.0.0', 'fake'))).toBe(true)
+  })
+
+  test('archiveDir without the checksums file refuses', async () => {
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'install-tool-ad-'))
+    fs.copyFileSync(archiveFile, path.join(dir, ARCHIVE))
+    const { download } = server({})
+    const err = await installTool({ name: 'fake', entry: entry(), version: '1.0.0', home, download, archiveDir: dir }).catch((e) => e)
+    fs.rmSync(dir, { recursive: true, force: true })
+    expect(err).toBeInstanceOf(InstallError)
+    expect(err.step).toBe('download')
+    expect(err.message).toContain(localChecksumsName('fake', '1.0.0'))
+    expect(fs.existsSync(path.join(home, 'bin', 'fake-1.0.0'))).toBe(false)
   })
 })
 
